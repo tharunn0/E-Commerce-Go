@@ -126,6 +126,7 @@ type OrderBaseResponse struct {
 
 type OrderResponse struct {
 	OrderID       string      `json:"public_order_id"`
+	UserID        int64       `json:"user_id"`
 	Items         []OrderItem `json:"items"`
 	Subtotal      float64     `json:"subtotal"`
 	TaxAmount     float64     `json:"tax_amount"`

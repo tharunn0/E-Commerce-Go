@@ -220,7 +220,7 @@ func (r OrderRepository) GetUserOrders(ctx context.Context, userID int64) ([]ord
 }
 
 func (r OrderRepository) GetUserOrderByID(ctx context.Context, orderID string, userID int64) (*order.OrderResponse, error) {
-	query := `SELECT o.public_order_id, o.total_amount, o.tax_amount, o.status,o.return_status,o.estimated_delivery_date,p.currency,o.shipping_address_id,o.billing_address_id,
+	query := `SELECT o.public_order_id, o.user_id, o.total_amount, o.tax_amount, o.status,o.return_status,o.estimated_delivery_date,p.currency,o.shipping_address_id,o.billing_address_id,
 		s.type as delivery_type,s.status as shipment_status,p.status as payment_status,p.provider,o.created_at,o.updated_at
 		FROM orders o 
 		LEFT JOIN shipments s ON o.id = s.order_id
@@ -233,7 +233,7 @@ func (r OrderRepository) GetUserOrderByID(ctx context.Context, orderID string, u
 
 	var orderResp order.OrderResponse
 	row := r.DB.QueryRow(ctx, query, orderID)
-	err := row.Scan(&orderResp.OrderID, &orderResp.Subtotal, &orderResp.TaxAmount, &orderResp.Status, &orderResp.ReturnStatus, &orderResp.EstimatedDeliveryDate, &orderResp.Currency,
+	err := row.Scan(&orderResp.OrderID, &orderResp.UserID, &orderResp.Subtotal, &orderResp.TaxAmount, &orderResp.Status, &orderResp.ReturnStatus, &orderResp.EstimatedDeliveryDate, &orderResp.Currency,
 		&orderResp.ShippingAddressID, &orderResp.BillingAddressID,
 		&orderResp.DeliveryType, &orderResp.ShipmentStatus, &orderResp.PaymentStatus, &orderResp.PaymentMethod,
 		&orderResp.CreatedAt, &orderResp.UpdatedAt)

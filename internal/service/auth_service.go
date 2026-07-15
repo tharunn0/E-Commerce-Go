@@ -9,24 +9,26 @@ import (
 	"github.com/tharunn0/E-Commerce-Go/internal/apperror"
 	"github.com/tharunn0/E-Commerce-Go/internal/config"
 	"github.com/tharunn0/E-Commerce-Go/internal/domain/auth"
+	"github.com/tharunn0/E-Commerce-Go/internal/infrastructure/kafka"
 	"github.com/tharunn0/E-Commerce-Go/internal/utils"
 	"go.uber.org/zap"
 )
 
 type AuthService struct {
-	repo   auth.AuthRepository
-	sender auth.EmailSender
-	log    *zap.Logger
-
-	cfg *config.SecuritySettings
+	repo          auth.AuthRepository
+	sender        auth.EmailSender
+	log           *zap.Logger
+	cfg           *config.SecuritySettings
+	kafkaProducer *kafka.KafkaProducer
 }
 
-func NewAuthService(Repo auth.AuthRepository, Sender auth.EmailSender, logger *zap.Logger, cfg *config.SecuritySettings) *AuthService {
+func NewAuthService(Repo auth.AuthRepository, Sender auth.EmailSender, logger *zap.Logger, cfg *config.SecuritySettings, kafkaProducer *kafka.KafkaProducer) *AuthService {
 	return &AuthService{
-		repo:   Repo,
-		sender: Sender,
-		log:    logger,
-		cfg:    cfg,
+		repo:          Repo,
+		sender:        Sender,
+		log:           logger,
+		cfg:           cfg,
+		kafkaProducer: kafkaProducer,
 	}
 }
 
@@ -70,11 +72,27 @@ func (serv *AuthService) SendOTP(ctx context.Context, toAddr string) *apperror.A
 
 	toAddr = strings.ToLower(toAddr)
 
-	if err := serv.sender.SendMail(ctx, auth.EmailVerificationTemplate, toAddr, "Email Verification", data); err != nil {
-		serv.log.Error("SEND_OTP_FAILED", zap.String("service", "auth-service"), zap.String("function", "sendotp"), zap.Error(err))
-		return &apperror.APIError{
-			Code:    "OTP_EMAIL_FAILED",
-			Message: "Could not send OTP email. Please try again.",
+	if serv.kafkaProducer != nil {
+		event := kafka.OTPEvent{
+			Email:           toAddr,
+			OTP:             otp,
+			ExpiryInMinutes: exp,
+		}
+
+		if err := serv.kafkaProducer.PublishOTPSent(ctx, event); err != nil {
+			serv.log.Error("SEND_OTP_FAILED", zap.String("service", "auth-service"), zap.String("function", "sendotp"), zap.Error(err))
+			return &apperror.APIError{
+				Code:    "OTP_EMAIL_FAILED",
+				Message: "Could not send OTP email. Please try again.",
+			}
+		}
+	} else {
+		if err := serv.sender.SendMail(ctx, auth.EmailVerificationTemplate, toAddr, "Email Verification", data); err != nil {
+			serv.log.Error("SEND_OTP_FAILED", zap.String("service", "auth-service"), zap.String("function", "sendotp"), zap.Error(err))
+			return &apperror.APIError{
+				Code:    "OTP_EMAIL_FAILED",
+				Message: "Could not send OTP email. Please try again.",
+			}
 		}
 	}
 

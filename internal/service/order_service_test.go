@@ -42,7 +42,7 @@ func TestOrderService_UpdateOrderStatus(t *testing.T) {
 	orderService := NewOrderService(
 		mockUserRepo, mockProductRepo, mockCartRepo, mockOrderRepo,
 		mockPaymentRepo, mockOfferRepo, mockCouponRepo,
-		razorpayClient, cfg, logger,
+		razorpayClient, cfg, logger, nil,
 	)
 
 	t.Run("fails when invalid status is provided", func(t *testing.T) {

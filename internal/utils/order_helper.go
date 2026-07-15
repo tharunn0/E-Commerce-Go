@@ -36,6 +36,12 @@ func ValidateOrderItemsStock(variantMap map[int64]cart.VariantInfo, cart *cart.C
 }
 
 func CalculateOrderTotalAmount(ord *order.OrderResponse) *order.OrderResponse {
+	var subtotal float64
+	for _, item := range ord.Items {
+		subtotal += item.TotalPrice
+	}
+	ord.Subtotal = subtotal
+
 	deductableAmount := 0.0
 	for _, v := range ord.Items {
 		if v.Status == "cancelled" {

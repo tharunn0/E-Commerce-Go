@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"github.com/tharunn0/E-Commerce-Go/internal/domain/promotion"
 	"github.com/tharunn0/E-Commerce-Go/internal/domain/shipping"
 	"github.com/tharunn0/E-Commerce-Go/internal/domain/user"
+	"github.com/tharunn0/E-Commerce-Go/internal/infrastructure/kafka"
 	"github.com/tharunn0/E-Commerce-Go/internal/infrastructure/payments"
 	"github.com/tharunn0/E-Commerce-Go/internal/utils"
 
@@ -26,16 +28,17 @@ import (
 )
 
 type OrderService struct {
-	userRepo    user.UserRepository
-	productRepo product.ProductRepository
-	cartRepo    cart.CartRepository
-	orderRepo   order.OrderRepository
-	paymentRepo payment.PaymentRepository
-	offerRepo   promotion.OfferRepository
-	couponRepo  promotion.CouponRepository
-	razorpay    *Razorpay.Client
-	cfg         config.OrderSettings
-	log         *zap.Logger
+	userRepo      user.UserRepository
+	productRepo   product.ProductRepository
+	cartRepo      cart.CartRepository
+	orderRepo     order.OrderRepository
+	paymentRepo   payment.PaymentRepository
+	offerRepo     promotion.OfferRepository
+	couponRepo    promotion.CouponRepository
+	razorpay      *Razorpay.Client
+	cfg           config.OrderSettings
+	log           *zap.Logger
+	kafkaProducer *kafka.KafkaProducer
 }
 
 func NewOrderService(
@@ -49,18 +52,20 @@ func NewOrderService(
 	razorpay *Razorpay.Client,
 	cfg config.OrderSettings,
 	log *zap.Logger,
+	kafkaProducer *kafka.KafkaProducer,
 ) *OrderService {
 	return &OrderService{
-		userRepo:    userRepo,
-		productRepo: productRepo,
-		cartRepo:    cartRepo,
-		orderRepo:   orderRepo,
-		paymentRepo: paymentRepo,
-		offerRepo:   offerRepo,
-		couponRepo:  couponRepo,
-		log:         log,
-		razorpay:    razorpay,
-		cfg:         cfg,
+		userRepo:      userRepo,
+		productRepo:   productRepo,
+		cartRepo:      cartRepo,
+		orderRepo:     orderRepo,
+		paymentRepo:   paymentRepo,
+		offerRepo:     offerRepo,
+		couponRepo:    couponRepo,
+		log:           log,
+		razorpay:      razorpay,
+		cfg:           cfg,
+		kafkaProducer: kafkaProducer,
 	}
 }
 
@@ -488,6 +493,16 @@ func (s *OrderService) CreateOrderFromCart(ctx context.Context, req *order.Creat
 		s.cartRepo.EmptyCart(ctx, userID)
 	}
 
+	if orderData.Status == order.OrderStatusConfirmed {
+		s.log.Info("Order created successfully", zap.Any("order", resp))
+		go func() {
+			bgCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+
+			s.publishOrderEvent(bgCtx, orderID, userID, true)
+		}()
+	}
+
 	return resp, nil, nil
 }
 
@@ -527,8 +542,14 @@ func (s *OrderService) UpdateOrderStatusOnPayment(ctx context.Context, status pa
 
 	// 4. return response
 
-	return nil
+	if status == payment.PaymentStatusCompleted {
+		orderObj, err := s.orderRepo.GetUserOrderByID(ctx, orderID, 0)
+		if err == nil {
+			go s.publishOrderEvent(context.Background(), orderID, orderObj.UserID, true)
+		}
+	}
 
+	return nil
 }
 
 // get user orders
@@ -906,6 +927,10 @@ func (s *OrderService) UpdateOrderStatus(ctx context.Context, orderID string, st
 
 	//
 
+	if status == "delivered" {
+		go s.publishOrderEvent(context.Background(), orderID, orderObj.UserID, false)
+	}
+
 	return nil, nil
 }
 
@@ -1217,4 +1242,53 @@ func (s *OrderService) ProcessReturnRefundRequest(ctx context.Context, req *orde
 	}
 
 	return returnRequest, nil
+}
+
+func (s *OrderService) publishOrderEvent(ctx context.Context, orderID string, userID int64, isConfirmed bool) {
+	log.Println("Publishing order event...")
+	orderObj, err := s.orderRepo.GetUserOrderByID(ctx, orderID, 0)
+	if err != nil {
+		s.log.Error("Failed to fetch order for Kafka event", zap.String("orderID", orderID), zap.Error(err))
+		return
+	}
+	orderObj = utils.CalculateOrderTotalAmount(orderObj)
+
+	userObj, err := s.userRepo.GetUserByID(ctx, userID)
+	if err != nil {
+		s.log.Error("Failed to fetch user for Kafka event", zap.Int64("userID", userID), zap.Error(err))
+		return
+	}
+
+	items := make([]kafka.OrderItemEvent, len(orderObj.Items))
+	for i, item := range orderObj.Items {
+		items[i] = kafka.OrderItemEvent{
+			ProductName: item.ProductName,
+			Quantity:    int(item.Quantity),
+			UnitPrice:   item.UnitPrice,
+			TotalPrice:  item.TotalPrice,
+		}
+	}
+
+	event := kafka.OrderEvent{
+		OrderID:      orderObj.OrderID,
+		UserID:       userID,
+		Email:        userObj.Email,
+		CustomerName: userObj.FirstName + " " + userObj.LastName,
+		Subtotal:     orderObj.Subtotal,
+		ShippingCost: orderObj.ShippingCost,
+		TaxAmount:    orderObj.TaxAmount,
+		TotalAmount:  orderObj.TotalAmount,
+		Items:        items,
+	}
+
+	var pubErr error
+	if isConfirmed {
+		pubErr = s.kafkaProducer.PublishOrderConfirmed(ctx, event)
+	} else {
+		pubErr = s.kafkaProducer.PublishOrderDelivered(ctx, event)
+	}
+
+	if pubErr != nil {
+		s.log.Error("Failed to publish order event to Kafka", zap.Error(pubErr))
+	}
 }

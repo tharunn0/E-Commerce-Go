@@ -13,6 +13,7 @@ help:
 	@echo " make fmt               - Format code"
 	@echo " make lint              - Run linter (golangci-lint)"
 	@echo " make clean             - Remove build artifacts"
+	@echo " make load-test         - Run k6 load test on product endpoint"
 
 .PHONY: run
 run:
@@ -44,3 +45,7 @@ lint:
 .PHONY: clean
 clean:
 	rm -rf $(BIN_DIR)
+
+.PHONY: load-test
+load-test:
+	k6 run load-test/load_test.js

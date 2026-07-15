@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>Order Confirmed</title>
+</head>
+<body style="font-family: Arial, sans-serif; background-color: #f6f9fc; padding: 20px; color: #333333;">
+    <div style="max-width: 600px; margin: 0 auto; background: #ffffff; border-radius: 8px; padding: 30px; box-shadow: 0 4px 12px rgba(0,0,0,0.05);">
+        <h2 style="color: #4CAF50; margin-top: 0;">Order Confirmed!</h2>
+        <p>Dear {{.CustomerName}},</p>
+        <p>Your order <strong>{{.OrderID}}</strong> has been confirmed successfully.</p>
+        <hr style="border: none; border-top: 1px solid #eeeeee; margin: 20px 0;">
+        <h3>Order Items:</h3>
+        <table style="width: 100%; border-collapse: collapse;">
+            <thead>
+                <tr style="background-color: #f8f9fa;">
+                    <th style="text-align: left; padding: 8px; border-bottom: 2px solid #dee2e6;">Item</th>
+                    <th style="text-align: center; padding: 8px; border-bottom: 2px solid #dee2e6;">Qty</th>
+                    <th style="text-align: right; padding: 8px; border-bottom: 2px solid #dee2e6;">Unit Price</th>
+                    <th style="text-align: right; padding: 8px; border-bottom: 2px solid #dee2e6;">Total Price</th>
+                </tr>
+            </thead>
+            <tbody>
+                {{range .Items}}
+                <tr>
+                    <td style="padding: 8px; border-bottom: 1px solid #dee2e6;">{{.ProductName}}</td>
+                    <td style="text-align: center; padding: 8px; border-bottom: 1px solid #dee2e6;">{{.Quantity}}</td>
+                    <td style="text-align: right; padding: 8px; border-bottom: 1px solid #dee2e6;">INR {{.UnitPrice}}</td>
+                    <td style="text-align: right; padding: 8px; border-bottom: 1px solid #dee2e6;">INR {{.TotalPrice}}</td>
+                </tr>
+                {{end}}
+            </tbody>
+        </table>
+        <div style="margin-top: 20px; border-top: 1px solid #eee; padding-top: 15px;">
+            <table style="width: 50%; float: right; border-collapse: collapse;">
+                <tr>
+                    <td style="padding: 4px 0; color: #666;">Subtotal:</td>
+                    <td style="text-align: right; padding: 4px 0;">INR {{.Subtotal}}</td>
+                </tr>
+                <tr>
+                    <td style="padding: 4px 0; color: #666;">Shipping Cost:</td>
+                    <td style="text-align: right; padding: 4px 0;">INR {{.ShippingCost}}</td>
+                </tr>
+                <tr>
+                    <td style="padding: 4px 0; color: #666;">Tax:</td>
+                    <td style="text-align: right; padding: 4px 0;">INR {{.TaxAmount}}</td>
+                </tr>
+                <tr style="border-top: 1px solid #ddd; font-weight: bold; font-size: 16px;">
+                    <td style="padding: 8px 0; color: #333;">Total Amount:</td>
+                    <td style="text-align: right; padding: 8px 0; color: #4CAF50;">INR {{.TotalAmount}}</td>
+                </tr>
+            </table>
+            <div style="clear: both;"></div>
+        </div>
+        <p style="margin-top: 30px; font-size: 12px; color: #888888; text-align: center;">Thank you for shopping with us!</p>
+    </div>
+</body>
+</html>

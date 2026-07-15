@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"strconv"
+	"strings"
 )
 
 type AppConfig struct {
@@ -15,6 +16,7 @@ type AppConfig struct {
 	Razorpay RazorpaySettings
 	Order    OrderSettings
 	Cart     CartSettings
+	Kafka    KafkaSettings
 }
 
 type AppSettings struct {
@@ -76,6 +78,10 @@ type CartSettings struct {
 	MaxQuantity int64
 }
 
+type KafkaSettings struct {
+	Brokers []string
+}
+
 func LoadConfig() *AppConfig {
 	return &AppConfig{
 		App: AppSettings{
@@ -134,6 +140,9 @@ func LoadConfig() *AppConfig {
 		Cart: CartSettings{
 			MaxQuantity: int64(getEnvAsInt("CART_MAX_QUANTITY", 5)),
 		},
+		Kafka: KafkaSettings{
+			Brokers: getEnvAsSlice("KAFKA_BROKERS", []string{"localhost:9092"}),
+		},
 	}
 }
 
@@ -153,4 +162,11 @@ func getEnvAsInt(key string, fallback int) int {
 		return fallback
 	}
 	return i
+}
+func getEnvAsSlice(key string, fallback []string) []string {
+	valStr := os.Getenv(key)
+	if valStr == "" {
+		return fallback
+	}
+	return strings.Split(valStr, ",")
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/redis/go-redis/v9"
 	"github.com/tharunn0/E-Commerce-Go/internal/config"
 	"github.com/tharunn0/E-Commerce-Go/internal/infrastructure/database"
+	"github.com/tharunn0/E-Commerce-Go/internal/infrastructure/kafka"
 	"github.com/tharunn0/E-Commerce-Go/pkg/logger"
 	"github.com/tharunn0/E-Commerce-Go/pkg/mailer"
 	"go.uber.org/zap"
@@ -30,10 +31,11 @@ type RepoDeps struct {
 }
 
 type ServiceDeps struct {
-	Logger   *zap.Logger
-	Razorpay *razorpay.Client
-	Mailer   *mailer.MailSender
-	Cfg      *config.AppConfig
+	Logger        *zap.Logger
+	Razorpay      *razorpay.Client
+	Mailer        *mailer.MailSender
+	Cfg           *config.AppConfig
+	KafkaProducer *kafka.KafkaProducer
 }
 
 type HandlerDeps struct {
@@ -78,6 +80,7 @@ func InitDependencies() *Dependencies {
 
 	oauth := config.NewOAuthConfig(cfg.Google.ClientID, cfg.Google.ClientSecret, cfg.Google.RedirectURL)
 	razorpayClient := razorpay.NewClient(cfg.Razorpay.KeyID, cfg.Razorpay.KeySecret)
+	kafkaProducer := kafka.NewKafkaProducer(cfg.Kafka.Brokers, log)
 
 	return &Dependencies{
 		RepoDeps: RepoDeps{
@@ -85,10 +88,11 @@ func InitDependencies() *Dependencies {
 			Redis: redisdb,
 		},
 		ServiceDeps: ServiceDeps{
-			Logger:   log,
-			Razorpay: razorpayClient,
-			Mailer:   mailer,
-			Cfg:      cfg,
+			Logger:        log,
+			Razorpay:      razorpayClient,
+			Mailer:        mailer,
+			Cfg:           cfg,
+			KafkaProducer: kafkaProducer,
 		},
 		HandlerDeps: HandlerDeps{
 			Logger:      log,
@@ -104,3 +108,4 @@ func InitDependencies() *Dependencies {
 		},
 	}
 }
+

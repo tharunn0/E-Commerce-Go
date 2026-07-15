@@ -24,7 +24,7 @@ func TestAuthService_SendOTP(t *testing.T) {
 		OTPExpiryMinutes: 5,
 	}
 
-	authService := NewAuthService(mockRepo, mockSender, logger, cfg)
+	authService := NewAuthService(mockRepo, mockSender, logger, cfg, nil)
 
 	t.Run("successfully sends OTP", func(t *testing.T) {
 		ctx := context.Background()
@@ -61,7 +61,7 @@ func TestAuthService_SendPasswordResetLink(t *testing.T) {
 		PasswordResetExpiry: 15,
 	}
 
-	authService := NewAuthService(mockRepo, mockSender, logger, cfg)
+	authService := NewAuthService(mockRepo, mockSender, logger, cfg, nil)
 
 	t.Run("successfully sends reset link", func(t *testing.T) {
 		ctx := context.Background()

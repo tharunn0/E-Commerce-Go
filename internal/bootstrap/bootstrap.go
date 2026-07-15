@@ -71,7 +71,7 @@ func NewServices(r *Repositories, deps ServiceDeps) *Services {
 	return &Services{
 		User:     service.NewUserService(r.UserRepo, r.AuthRepo, deps.Logger, deps.Mailer),
 		Admin:    service.NewAdminService(r.AdminRepo, deps.Logger, r.AuthRepo),
-		Auth:     service.NewAuthService(r.AuthRepo, deps.Mailer, deps.Logger, &deps.Cfg.Security),
+		Auth:     service.NewAuthService(r.AuthRepo, deps.Mailer, deps.Logger, &deps.Cfg.Security, deps.KafkaProducer),
 		Category: service.NewCategoryService(r.CategoryRepo, deps.Logger),
 		Product:  service.NewProductService(r.ProductRepo, r.OfferRepo, deps.Logger),
 		Cart:     service.NewCartService(r.CartRepo, r.ProductRepo, r.OfferRepo, deps.Cfg.Cart, deps.Logger),
@@ -79,7 +79,7 @@ func NewServices(r *Repositories, deps ServiceDeps) *Services {
 		Order: service.NewOrderService(
 			r.UserRepo, r.ProductRepo, r.CartRepo, r.OrderRepo,
 			r.PaymentRepo, r.OfferRepo, r.CouponRepo,
-			deps.Razorpay, deps.Cfg.Order, deps.Logger,
+			deps.Razorpay, deps.Cfg.Order, deps.Logger, deps.KafkaProducer,
 		),
 		Payment: service.NewPaymentService(
 			r.OrderRepo, r.PaymentRepo, r.UserRepo, r.CartRepo,
