@@ -11,12 +11,11 @@ COPY . .
 RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /app/server ./cmd/main.go
 
 # --- FINAL IMAGE
+FROM alpine:3.21
 
-FROM alpine:latest
-
-RUN adduser -D appuser
-
-RUN mkdir -p /app/logs && \
+RUN apk add --no-cache ca-certificates && \
+    adduser -D appuser && \
+    mkdir -p /app/logs && \
     chown -R appuser:appuser /app
 
 WORKDIR /app

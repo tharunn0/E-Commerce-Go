@@ -45,6 +45,7 @@ type RedisSettings struct {
 }
 
 type PostgresSettings struct {
+	DSN      string
 	User     string
 	Password string
 	Host     string
@@ -79,7 +80,13 @@ type CartSettings struct {
 }
 
 type KafkaSettings struct {
-	Brokers []string
+	Brokers       []string
+	TLS           bool
+	SASLUsername  string
+	SASLPassword  string
+	SASLMechanism string
+	CACert        string
+	CACertPath    string
 }
 
 func LoadConfig() *AppConfig {
@@ -110,6 +117,7 @@ func LoadConfig() *AppConfig {
 		},
 
 		Postgres: PostgresSettings{
+			DSN:      getEnv("POSTGRES_DSN", getEnv("DATABASE_URL", "")),
 			User:     getEnv("POSTGRES_USER", ""),
 			Password: getEnv("POSTGRES_PASSWORD", ""),
 			Host:     getEnv("POSTGRES_HOST", "localhost"),
@@ -141,7 +149,13 @@ func LoadConfig() *AppConfig {
 			MaxQuantity: int64(getEnvAsInt("CART_MAX_QUANTITY", 5)),
 		},
 		Kafka: KafkaSettings{
-			Brokers: getEnvAsSlice("KAFKA_BROKERS", []string{"localhost:9092"}),
+			Brokers:       getEnvAsSlice("KAFKA_BROKERS", []string{"localhost:9092"}),
+			TLS:           getKafkaTLSEnabled(),
+			SASLUsername:  getEnv("KAFKA_SASL_USERNAME", ""),
+			SASLPassword:  getEnv("KAFKA_SASL_PASSWORD", ""),
+			SASLMechanism: getEnv("KAFKA_SASL_MECHANISM", "SCRAM-SHA-256"),
+			CACert:        getEnv("KAFKA_CA_CERT", ""),
+			CACertPath:    getEnv("KAFKA_CA_CERT_PATH", ""),
 		},
 	}
 }
@@ -168,5 +182,21 @@ func getEnvAsSlice(key string, fallback []string) []string {
 	if valStr == "" {
 		return fallback
 	}
-	return strings.Split(valStr, ",")
+	parts := strings.Split(valStr, ",")
+	for i := range parts {
+		parts[i] = strings.TrimSpace(parts[i])
+	}
+	return parts
+}
+
+func getKafkaTLSEnabled() bool {
+	if val, ok := os.LookupEnv("KAFKA_TLS"); ok && val != "" {
+		b, err := strconv.ParseBool(val)
+		if err == nil {
+			return b
+		}
+	}
+	return os.Getenv("KAFKA_SASL_USERNAME") != "" ||
+		os.Getenv("KAFKA_CA_CERT") != "" ||
+		os.Getenv("KAFKA_CA_CERT_PATH") != ""
 }

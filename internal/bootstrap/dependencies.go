@@ -69,7 +69,10 @@ func InitDependencies() *Dependencies {
 
 	cfg := config.LoadConfig()
 
-	dsn := fmt.Sprintf("postgres://%s:%s@%s:%s/%s?sslmode=%s", cfg.Postgres.User, cfg.Postgres.Password, cfg.Postgres.Host, cfg.Postgres.Port, cfg.Postgres.DB, cfg.Postgres.SSL)
+	dsn := cfg.Postgres.DSN
+	if dsn == "" {
+		dsn = fmt.Sprintf("postgres://%s:%s@%s:%s/%s?sslmode=%s", cfg.Postgres.User, cfg.Postgres.Password, cfg.Postgres.Host, cfg.Postgres.Port, cfg.Postgres.DB, cfg.Postgres.SSL)
+	}
 	pgdb := database.InitDB(dsn, log)
 	redisdb := database.InitRedis(ctx, cfg.Redis, log)
 
@@ -80,7 +83,7 @@ func InitDependencies() *Dependencies {
 
 	oauth := config.NewOAuthConfig(cfg.Google.ClientID, cfg.Google.ClientSecret, cfg.Google.RedirectURL)
 	razorpayClient := razorpay.NewClient(cfg.Razorpay.KeyID, cfg.Razorpay.KeySecret)
-	kafkaProducer := kafka.NewKafkaProducer(cfg.Kafka.Brokers, log)
+	kafkaProducer := kafka.NewKafkaProducer(cfg.Kafka, log)
 
 	return &Dependencies{
 		RepoDeps: RepoDeps{

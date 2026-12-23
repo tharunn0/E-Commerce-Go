@@ -238,7 +238,6 @@ func (r OrderRepository) GetUserOrderByID(ctx context.Context, orderID string, u
 		&orderResp.DeliveryType, &orderResp.ShipmentStatus, &orderResp.PaymentStatus, &orderResp.PaymentMethod,
 		&orderResp.CreatedAt, &orderResp.UpdatedAt)
 	if err != nil {
-		fmt.Println("query failed", query, orderID)
 		if err == pgx.ErrNoRows {
 			return nil, apperror.ErrOrderNotFound
 		}
@@ -833,7 +832,6 @@ func (r OrderRepository) ReturnOrderRequest(ctx context.Context, orderID string,
 	var internalOrderID int64
 	err = tx.QueryRow(ctx, query, orderID).Scan(&internalOrderID)
 	if err != nil {
-		fmt.Println("failed to fetch order return request", err, query)
 		return err
 	}
 
@@ -846,7 +844,6 @@ func (r OrderRepository) ReturnOrderRequest(ctx context.Context, orderID string,
 	var returnID int64
 	err = tx.QueryRow(ctx, query, internalOrderID, userID, 0, "requested", time.Now()).Scan(&returnID)
 	if err != nil {
-		fmt.Println("failed to insert order return request", err, query)
 		return err
 	}
 
@@ -863,19 +860,14 @@ func (r OrderRepository) ReturnOrderRequest(ctx context.Context, orderID string,
 	 FROM order_items WHERE order_id = $3 AND status = 'delivered'`
 	_, err = tx.Exec(ctx, query, returnID, reason, internalOrderID)
 	if err != nil {
-		fmt.Println("failed to insert return items", err, query)
 		return err
 	}
 
 	// update order status
 	query = `UPDATE orders SET return_status = 'requested' WHERE id = $1`
-	cmdTag, err := tx.Exec(ctx, query, internalOrderID)
+	_, err = tx.Exec(ctx, query, internalOrderID)
 	if err != nil {
-		fmt.Println("failed to update order status", err, query)
 		return err
-	}
-	if cmdTag.RowsAffected() == 0 {
-		fmt.Println("failed to update order status", cmdTag.RowsAffected(), query)
 	}
 	fmt.Println("return request created successfully", internalOrderID)
 

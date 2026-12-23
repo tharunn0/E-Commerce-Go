@@ -201,7 +201,6 @@ func (repo *ProductRepository) GetProducts(ctx context.Context, filter *product.
 		argIndex++
 	}
 
-	log.Println("query", query)
 
 	rows, err := repo.DB.Query(ctx, query, args...)
 	if err != nil {

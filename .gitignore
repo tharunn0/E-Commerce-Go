@@ -36,6 +36,7 @@ PROJECT_ANALYSIS.md
 todo.txt
 bin/
 tmp/
+temp/
 vite/
 .air.toml
 DETAILED_PROJECT_ANALYSIS.md

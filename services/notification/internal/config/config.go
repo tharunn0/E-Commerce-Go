@@ -21,6 +21,12 @@ type SMTPConfig struct {
 
 type KafkaConfig struct {
 	Brokers             []string
+	TLS                 bool
+	SASLUsername        string
+	SASLPassword        string
+	SASLMechanism       string
+	CACert              string
+	CACertPath          string
 	OrderConfirmedTopic string
 	OrderDeliveredTopic string
 	OTPSentTopic        string
@@ -37,6 +43,12 @@ func LoadConfig() *Config {
 		},
 		Kafka: KafkaConfig{
 			Brokers:             getEnvAsSlice("KAFKA_BROKERS", []string{"localhost:9092"}),
+			TLS:                 getKafkaTLSEnabled(),
+			SASLUsername:        getEnv("KAFKA_SASL_USERNAME", ""),
+			SASLPassword:        getEnv("KAFKA_SASL_PASSWORD", ""),
+			SASLMechanism:       getEnv("KAFKA_SASL_MECHANISM", "SCRAM-SHA-256"),
+			CACert:              getEnv("KAFKA_CA_CERT", ""),
+			CACertPath:          getEnv("KAFKA_CA_CERT_PATH", ""),
 			OrderConfirmedTopic: getEnv("ORDER_CONFIRMED_TOPIC", "order-confirmed"),
 			OrderDeliveredTopic: getEnv("ORDER_DELIVERED_TOPIC", "order-delivered"),
 			OTPSentTopic:        getEnv("OTP_SENT_TOPIC", "otp-sent"),
@@ -68,5 +80,21 @@ func getEnvAsSlice(key string, fallback []string) []string {
 	if valStr == "" {
 		return fallback
 	}
-	return strings.Split(valStr, ",")
+	parts := strings.Split(valStr, ",")
+	for i := range parts {
+		parts[i] = strings.TrimSpace(parts[i])
+	}
+	return parts
+}
+
+func getKafkaTLSEnabled() bool {
+	if val, ok := os.LookupEnv("KAFKA_TLS"); ok && val != "" {
+		b, err := strconv.ParseBool(val)
+		if err == nil {
+			return b
+		}
+	}
+	return os.Getenv("KAFKA_SASL_USERNAME") != "" ||
+		os.Getenv("KAFKA_CA_CERT") != "" ||
+		os.Getenv("KAFKA_CA_CERT_PATH") != ""
 }

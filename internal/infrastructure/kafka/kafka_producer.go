@@ -2,9 +2,19 @@ package kafka
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
+	"fmt"
+	"os"
+	"strings"
 
 	"github.com/segmentio/kafka-go"
+	"github.com/segmentio/kafka-go/sasl"
+	"github.com/segmentio/kafka-go/sasl/plain"
+	"github.com/segmentio/kafka-go/sasl/scram"
+	"github.com/tharunn0/E-Commerce-Go/internal/config"
 	"go.uber.org/zap"
 )
 
@@ -34,27 +44,109 @@ type OTPEvent struct {
 }
 
 type KafkaProducer struct {
-	brokers []string
-	logger  *zap.Logger
-	writers map[string]*kafka.Writer
+	brokers   []string
+	logger    *zap.Logger
+	writers   map[string]*kafka.Writer
+	transport *kafka.Transport
 }
 
-func NewKafkaProducer(brokers []string, logger *zap.Logger) *KafkaProducer {
-	writers := make(map[string]*kafka.Writer)
+func buildTransport(cfg config.KafkaSettings) (*kafka.Transport, error) {
+	if !cfg.TLS && cfg.SASLUsername == "" {
+		return nil, nil
+	}
 
+	transport := &kafka.Transport{}
+
+	if cfg.TLS {
+		tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12}
+		if pool, err := loadCACertPool(cfg.CACert, cfg.CACertPath); err != nil {
+			return nil, err
+		} else if pool != nil {
+			tlsCfg.RootCAs = pool
+		}
+		transport.TLS = tlsCfg
+	}
+
+	if cfg.SASLUsername != "" {
+		mech, err := buildSASLMechanism(cfg.SASLMechanism, cfg.SASLUsername, cfg.SASLPassword)
+		if err != nil {
+			return nil, err
+		}
+		transport.SASL = mech
+	}
+
+	return transport, nil
+}
+
+func buildSASLMechanism(mechanism, username, password string) (sasl.Mechanism, error) {
+	switch strings.ToUpper(strings.TrimSpace(mechanism)) {
+	case "", "SCRAM-SHA-256":
+		return scram.Mechanism(scram.SHA256, username, password)
+	case "SCRAM-SHA-512":
+		return scram.Mechanism(scram.SHA512, username, password)
+	case "PLAIN":
+		return plain.Mechanism{Username: username, Password: password}, nil
+	default:
+		return nil, fmt.Errorf("unsupported KAFKA_SASL_MECHANISM: %s", mechanism)
+	}
+}
+
+func loadCACertPool(caCert, caCertPath string) (*x509.CertPool, error) {
+	var pemBytes []byte
+	switch {
+	case caCertPath != "":
+		b, err := os.ReadFile(caCertPath)
+		if err != nil {
+			return nil, fmt.Errorf("failed to read KAFKA_CA_CERT_PATH: %w", err)
+		}
+		pemBytes = b
+	case caCert != "":
+		normalized := strings.ReplaceAll(strings.TrimSpace(caCert), `\n`, "\n")
+		if strings.Contains(normalized, "BEGIN CERTIFICATE") {
+			pemBytes = []byte(normalized)
+		} else {
+			decoded, err := base64.StdEncoding.DecodeString(normalized)
+			if err != nil {
+				return nil, fmt.Errorf("KAFKA_CA_CERT must be PEM or base64-encoded PEM: %w", err)
+			}
+			pemBytes = decoded
+		}
+	default:
+		return nil, nil
+	}
+
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(pemBytes) {
+		return nil, fmt.Errorf("failed to parse Kafka CA certificate PEM")
+	}
+	return pool, nil
+}
+
+func NewKafkaProducer(cfg config.KafkaSettings, logger *zap.Logger) *KafkaProducer {
+	transport, err := buildTransport(cfg)
+	if err != nil {
+		logger.Fatal("Failed to configure Kafka TLS/SASL transport", zap.Error(err))
+	}
+
+	writers := make(map[string]*kafka.Writer)
 	for _, topic := range []string{"order-confirmed", "order-delivered", "otp-sent"} {
-		writers[topic] = &kafka.Writer{
-			Addr:                   kafka.TCP(brokers...),
+		w := &kafka.Writer{
+			Addr:                   kafka.TCP(cfg.Brokers...),
 			Topic:                  topic,
 			Balancer:               &kafka.LeastBytes{},
 			AllowAutoTopicCreation: true,
 		}
+		if transport != nil {
+			w.Transport = transport
+		}
+		writers[topic] = w
 	}
 
 	return &KafkaProducer{
-		brokers: brokers,
-		logger:  logger,
-		writers: writers,
+		brokers:   cfg.Brokers,
+		logger:    logger,
+		writers:   writers,
+		transport: transport,
 	}
 }
 
@@ -83,6 +175,9 @@ func (p *KafkaProducer) publish(ctx context.Context, topic string, key string, p
 			Addr:     kafka.TCP(p.brokers...),
 			Topic:    topic,
 			Balancer: &kafka.LeastBytes{},
+		}
+		if p.transport != nil {
+			w.Transport = p.transport
 		}
 		p.writers[topic] = w
 	}

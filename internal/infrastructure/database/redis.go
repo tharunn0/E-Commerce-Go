@@ -2,6 +2,7 @@ package database
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -10,15 +11,32 @@ import (
 )
 
 func InitRedis(ctx context.Context, rediscfg config.RedisSettings, log *zap.Logger) *redis.Client {
+	var opts *redis.Options
+	if strings.HasPrefix(rediscfg.URL, "redis://") || strings.HasPrefix(rediscfg.URL, "rediss://") {
+		parsed, err := redis.ParseURL(rediscfg.URL)
+		if err != nil {
+			log.Fatal("INVALID_REDIS_URL", zap.Error(err))
+		}
+		if rediscfg.Password != "" && parsed.Password == "" {
+			parsed.Password = rediscfg.Password
+		}
+		if rediscfg.DB != 0 && parsed.DB == 0 {
+			parsed.DB = rediscfg.DB
+		}
+		opts = parsed
+	} else {
+		opts = &redis.Options{
+			Addr:     rediscfg.URL,
+			Password: rediscfg.Password,
+			DB:       rediscfg.DB,
+		}
+	}
 
-	rdb := redis.NewClient(&redis.Options{
-		Addr:         rediscfg.URL,
-		Password:     rediscfg.Password,
-		DB:           rediscfg.DB,
-		ReadTimeout:  5 * time.Second,
-		WriteTimeout: 5 * time.Second,
-		DialTimeout:  5 * time.Second,
-	})
+	opts.ReadTimeout = 5 * time.Second
+	opts.WriteTimeout = 5 * time.Second
+	opts.DialTimeout = 5 * time.Second
+
+	rdb := redis.NewClient(opts)
 
 	_, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()

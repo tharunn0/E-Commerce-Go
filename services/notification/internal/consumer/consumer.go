@@ -2,12 +2,20 @@ package consumer
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"log"
+	"os"
+	"strings"
 	"time"
 
 	"github.com/segmentio/kafka-go"
+	"github.com/segmentio/kafka-go/sasl"
+	"github.com/segmentio/kafka-go/sasl/plain"
+	"github.com/segmentio/kafka-go/sasl/scram"
 	"github.com/tharunn0/E-Commerce-Go/services/notification/internal/config"
 	"github.com/tharunn0/E-Commerce-Go/services/notification/internal/mailer"
 )
@@ -43,13 +51,94 @@ type KafkaConsumer struct {
 	readers []*kafka.Reader
 }
 
+func buildDialer(cfg config.KafkaConfig) (*kafka.Dialer, error) {
+	if !cfg.TLS && cfg.SASLUsername == "" {
+		return nil, nil
+	}
+
+	dialer := &kafka.Dialer{
+		Timeout:   10 * time.Second,
+		DualStack: true,
+	}
+
+	if cfg.TLS {
+		tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12}
+		if pool, err := loadCACertPool(cfg.CACert, cfg.CACertPath); err != nil {
+			return nil, err
+		} else if pool != nil {
+			tlsCfg.RootCAs = pool
+		}
+		dialer.TLS = tlsCfg
+	}
+
+	if cfg.SASLUsername != "" {
+		mech, err := buildSASLMechanism(cfg.SASLMechanism, cfg.SASLUsername, cfg.SASLPassword)
+		if err != nil {
+			return nil, err
+		}
+		dialer.SASLMechanism = mech
+	}
+
+	return dialer, nil
+}
+
+func buildSASLMechanism(mechanism, username, password string) (sasl.Mechanism, error) {
+	switch strings.ToUpper(strings.TrimSpace(mechanism)) {
+	case "", "SCRAM-SHA-256":
+		return scram.Mechanism(scram.SHA256, username, password)
+	case "SCRAM-SHA-512":
+		return scram.Mechanism(scram.SHA512, username, password)
+	case "PLAIN":
+		return plain.Mechanism{Username: username, Password: password}, nil
+	default:
+		return nil, fmt.Errorf("unsupported KAFKA_SASL_MECHANISM: %s", mechanism)
+	}
+}
+
+func loadCACertPool(caCert, caCertPath string) (*x509.CertPool, error) {
+	var pemBytes []byte
+	switch {
+	case caCertPath != "":
+		b, err := os.ReadFile(caCertPath)
+		if err != nil {
+			return nil, fmt.Errorf("failed to read KAFKA_CA_CERT_PATH: %w", err)
+		}
+		pemBytes = b
+	case caCert != "":
+		normalized := strings.ReplaceAll(strings.TrimSpace(caCert), `\n`, "\n")
+		if strings.Contains(normalized, "BEGIN CERTIFICATE") {
+			pemBytes = []byte(normalized)
+		} else {
+			decoded, err := base64.StdEncoding.DecodeString(normalized)
+			if err != nil {
+				return nil, fmt.Errorf("KAFKA_CA_CERT must be PEM or base64-encoded PEM: %w", err)
+			}
+			pemBytes = decoded
+		}
+	default:
+		return nil, nil
+	}
+
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(pemBytes) {
+		return nil, fmt.Errorf("failed to parse Kafka CA certificate PEM")
+	}
+	return pool, nil
+}
+
 func NewKafkaConsumer(cfg config.KafkaConfig, m *mailer.Mailer) *KafkaConsumer {
+	dialer, err := buildDialer(cfg)
+	if err != nil {
+		log.Fatalf("Failed to configure Kafka TLS/SASL dialer: %v", err)
+	}
+
 	rConfirmed := kafka.NewReader(kafka.ReaderConfig{
 		Brokers:  cfg.Brokers,
 		Topic:    cfg.OrderConfirmedTopic,
 		GroupID:  "notification-service-group",
 		MinBytes: 10e3,
 		MaxBytes: 10e6,
+		Dialer:   dialer,
 	})
 
 	rDelivered := kafka.NewReader(kafka.ReaderConfig{
@@ -58,6 +147,7 @@ func NewKafkaConsumer(cfg config.KafkaConfig, m *mailer.Mailer) *KafkaConsumer {
 		GroupID:  "notification-service-group",
 		MinBytes: 10e3,
 		MaxBytes: 10e6,
+		Dialer:   dialer,
 	})
 
 	rOTP := kafka.NewReader(kafka.ReaderConfig{
@@ -66,6 +156,7 @@ func NewKafkaConsumer(cfg config.KafkaConfig, m *mailer.Mailer) *KafkaConsumer {
 		GroupID:  "notification-service-group",
 		MinBytes: 10e3,
 		MaxBytes: 10e6,
+		Dialer:   dialer,
 	})
 
 	return &KafkaConsumer{
