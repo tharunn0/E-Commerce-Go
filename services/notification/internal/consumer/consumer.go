@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"log"
 	"os"
 	"strings"
 	"time"
@@ -18,6 +17,7 @@ import (
 	"github.com/segmentio/kafka-go/sasl/scram"
 	"github.com/tharunn0/E-Commerce-Go/services/notification/internal/config"
 	"github.com/tharunn0/E-Commerce-Go/services/notification/internal/mailer"
+	"go.uber.org/zap"
 )
 
 type OrderItem struct {
@@ -49,6 +49,7 @@ type KafkaConsumer struct {
 	brokers []string
 	mailer  *mailer.Mailer
 	readers []*kafka.Reader
+	logger  *zap.Logger
 }
 
 func buildDialer(cfg config.KafkaConfig) (*kafka.Dialer, error) {
@@ -126,10 +127,10 @@ func loadCACertPool(caCert, caCertPath string) (*x509.CertPool, error) {
 	return pool, nil
 }
 
-func NewKafkaConsumer(cfg config.KafkaConfig, m *mailer.Mailer) *KafkaConsumer {
+func NewKafkaConsumer(cfg config.KafkaConfig, m *mailer.Mailer, logger *zap.Logger) *KafkaConsumer {
 	dialer, err := buildDialer(cfg)
 	if err != nil {
-		log.Fatalf("Failed to configure Kafka TLS/SASL dialer: %v", err)
+		logger.Fatal("Failed to configure Kafka TLS/SASL dialer", zap.Error(err))
 	}
 
 	rConfirmed := kafka.NewReader(kafka.ReaderConfig{
@@ -163,6 +164,7 @@ func NewKafkaConsumer(cfg config.KafkaConfig, m *mailer.Mailer) *KafkaConsumer {
 		brokers: cfg.Brokers,
 		mailer:  m,
 		readers: []*kafka.Reader{rConfirmed, rDelivered, rOTP},
+		logger:  logger,
 	}
 }
 
@@ -174,58 +176,73 @@ func (c *KafkaConsumer) Start(ctx context.Context) {
 
 func (c *KafkaConsumer) consumeLoop(ctx context.Context, r *kafka.Reader) {
 	defer r.Close()
-	log.Printf("Starting consumer loop for topic: %s", r.Config().Topic)
+	topic := r.Config().Topic
+	c.logger.Info("Starting consumer loop", zap.String("topic", topic))
 
 	for {
 		msg, err := r.ReadMessage(ctx)
 		if err != nil {
 			select {
 			case <-ctx.Done():
-				log.Printf("Consumer context cancelled, stopping consumer loop for topic: %s", r.Config().Topic)
+				c.logger.Info("Consumer context cancelled, stopping consumer loop", zap.String("topic", topic))
 				return
 			default:
-				log.Printf("Error reading message from topic %s: %v", r.Config().Topic, err)
+				c.logger.Error("Error reading message from Kafka", zap.String("topic", topic), zap.Error(err))
 				time.Sleep(1 * time.Second)
 				continue
 			}
 		}
 
-		log.Printf("Received message from topic %s, key: %s", msg.Topic, string(msg.Key))
+		c.logger.Info("Received Kafka message", zap.String("topic", msg.Topic), zap.String("key", string(msg.Key)))
 
 		var emailErr error
 		switch msg.Topic {
 		case "order-confirmed":
 			var event OrderEvent
 			if err := json.Unmarshal(msg.Value, &event); err != nil {
-				log.Printf("Error unmarshaling OrderEvent: %v", err)
+				c.logger.Error("Error unmarshaling OrderEvent", zap.String("topic", msg.Topic), zap.Error(err))
 				continue
 			}
 			subject := fmt.Sprintf("Your order %s has been confirmed!", event.OrderID)
 			emailErr = c.mailer.SendOrderEmail(event.Email, subject, "order_confirmed.html", event)
 			if emailErr != nil {
-				log.Printf("Failed to send email for order %s: %v", event.OrderID, emailErr)
+				c.logger.Error("Failed to send order confirmed email",
+					zap.String("order_id", event.OrderID),
+					zap.String("email", event.Email),
+					zap.Error(emailErr),
+				)
 			} else {
-				log.Printf("Successfully sent email for order %s to %s", event.OrderID, event.Email)
+				c.logger.Info("Processed order confirmed email",
+					zap.String("order_id", event.OrderID),
+					zap.String("email", event.Email),
+				)
 			}
 
 		case "order-delivered":
 			var event OrderEvent
 			if err := json.Unmarshal(msg.Value, &event); err != nil {
-				log.Printf("Error unmarshaling OrderEvent: %v", err)
+				c.logger.Error("Error unmarshaling OrderEvent", zap.String("topic", msg.Topic), zap.Error(err))
 				continue
 			}
 			subject := fmt.Sprintf("Your order %s has been delivered!", event.OrderID)
 			emailErr = c.mailer.SendOrderEmail(event.Email, subject, "order_delivered.html", event)
 			if emailErr != nil {
-				log.Printf("Failed to send email for order %s: %v", event.OrderID, emailErr)
+				c.logger.Error("Failed to send order delivered email",
+					zap.String("order_id", event.OrderID),
+					zap.String("email", event.Email),
+					zap.Error(emailErr),
+				)
 			} else {
-				log.Printf("Successfully sent email for order %s to %s", event.OrderID, event.Email)
+				c.logger.Info("Processed order delivered email",
+					zap.String("order_id", event.OrderID),
+					zap.String("email", event.Email),
+				)
 			}
 
 		case "otp-sent":
 			var event OTPEvent
 			if err := json.Unmarshal(msg.Value, &event); err != nil {
-				log.Printf("Error unmarshaling OTPEvent: %v", err)
+				c.logger.Error("Error unmarshaling OTPEvent", zap.String("topic", msg.Topic), zap.Error(err))
 				continue
 			}
 			emailData := struct {
@@ -240,13 +257,18 @@ func (c *KafkaConsumer) consumeLoop(ctx context.Context, r *kafka.Reader) {
 			subject := "GadgetGrid — Verify Your Email"
 			emailErr = c.mailer.SendOrderEmail(event.Email, subject, "email_verification.html", emailData)
 			if emailErr != nil {
-				log.Printf("Failed to send verification email: %v", emailErr)
+				c.logger.Error("Failed to send verification email",
+					zap.String("email", event.Email),
+					zap.Error(emailErr),
+				)
 			} else {
-				log.Printf("Successfully sent verification email to %s", event.Email)
+				c.logger.Info("Processed verification email",
+					zap.String("email", event.Email),
+				)
 			}
 
 		default:
-			log.Printf("Unknown topic: %s", msg.Topic)
+			c.logger.Warn("Unknown Kafka topic", zap.String("topic", msg.Topic))
 		}
 	}
 }

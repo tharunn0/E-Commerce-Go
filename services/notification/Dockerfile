@@ -14,7 +14,9 @@ RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /app/notification ./cm
 FROM alpine:3.21
 
 RUN apk add --no-cache ca-certificates && \
-    adduser -D appuser
+    adduser -D appuser && \
+    mkdir -p /app/logs && \
+    chown -R appuser:appuser /app
 
 WORKDIR /app
 
